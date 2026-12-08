@@ -70,9 +70,10 @@ export type BlkControlLabelPosition = 'start' | 'end';
  *   validity is cleared. To lift it when the user changes the control, clear only the
  *   custom validity (`setCustomValidity('')`) in your `change` listener: the component
  *   re-validates right after and drops `invalid` by itself.
- * - **Do not set properties of this element from a `change` listener.** The component
- *   syncs from the native input at the end of that event; a property set before that
- *   renders with the previous `checked` and undoes the user's click.
+ * - **`change` listeners see the host in sync.** The component copies `checked` from the
+ *   native input before any listener runs, so they can read it or set properties of this
+ *   element, and an ancestor's `stopPropagation()` cannot leave it stale. Validation
+ *   runs after them, once the event reaches the root.
  *
  * This is the component's own policy, modelled on the native `:user-invalid` without
  * reading it or trying to replicate it.
@@ -224,8 +225,17 @@ export class BlkControl extends BlkMixinFormAssociated(LitElement) {
    * the fieldset natively; this flag exists so the host can reflect the state.
    */
   @state() private __fieldsetDisabled = false;
+  /** The host's `form` content attribute, forwarded to the native input. */
+  @state() private __formAttr: string | null = null;
 
   private __hasInteracted = false;
+  /**
+   * The `change` whose `checked` was copied in the capture phase: its `validation` is
+   * emitted in the bubble phase, not from updated() (see connectedCallback()).
+   */
+  private __pendingChange?: Event;
+  /** The `change` event whose Lit update has already run between capture and bubble. */
+  private __renderedChange?: Event;
   /**
    * The component has already shown this control's error (an invalid `change` by the
    * user, or an `invalid` event); cleared on reset. From then on `invalid` follows the
@@ -264,7 +274,9 @@ export class BlkControl extends BlkMixinFormAssociated(LitElement) {
   }
 
   /**
-   * The native control/input element backing this control.
+   * The native control/input element backing this control. Use it to read its state
+   * and for `setCustomValidity()`; change `checked`, `required`… on the host instead —
+   * a value written directly on the input is overwritten by the next render.
    */
   get nativeControl() {
     return this.__defaultInput;
@@ -291,14 +303,40 @@ export class BlkControl extends BlkMixinFormAssociated(LitElement) {
 
     // Observe the root to re-sync state from the native input:
     // - radio deselection (the browser unchecks a sibling without an event on it)
-    // `change` bubbles from the light-DOM input through the host.
+    // Two phases:
+    // - capture: copy `checked` before any ancestor hears the event, so a
+    //   `stopPropagation()` up the tree cannot leave the host stale (a later render would
+    //   then uncheck the input), and the page's `change` listeners read it in sync;
+    // - bubble: validate and emit `validation` after the page's listeners, which may have
+    //   just lifted an external error with `nativeControl.setCustomValidity('')`. In a
+    //   user click Lit's update runs between listeners, so updated() must not emit it for
+    //   that change: it would carry the validity from before the page's listeners. A
+    //   stopped event skips this step only; updated() still follows the validity once an
+    //   error was shown.
     // Native form reset is handled by formResetCallback() (FACE lifecycle),
     // which the browser calls after all controls in the form are already restored.
     this.__root = this.getRootNode() as Document | ShadowRoot;
+    this.__root.addEventListener('change', this._onChangeCapture, true);
     this.__root.addEventListener('change', this._onChange);
   }
 
+  /**
+   * `form` is not a reactive property (the host's `form` getter comes from
+   * ElementInternals), but the native input must join the same form, so forward it.
+   */
+  static override get observedAttributes() {
+    return [...super.observedAttributes, 'form'];
+  }
+
+  override attributeChangedCallback(name: string, old: string | null, value: string | null) {
+    super.attributeChangedCallback(name, old, value);
+    if (name === 'form') {
+      this.__formAttr = value;
+    }
+  }
+
   override disconnectedCallback() {
+    this.__root?.removeEventListener('change', this._onChangeCapture, true);
     this.__root?.removeEventListener('change', this._onChange);
     this.__root = undefined;
     super.disconnectedCallback?.();
@@ -335,15 +373,7 @@ export class BlkControl extends BlkMixinFormAssociated(LitElement) {
   override updated(props: PropertyValues<this>) {
     super.updated(props);
 
-    // A valid control never keeps an error. A failing one shows it only if it has already
-    // shown it once: a `checked` or a constraint set by script never raises the first one.
-    // A disabled control is barred from validation (`willValidate` is false) but its
-    // `validity` still reports the failure, so check both.
-    if (this.validity.valid || this.__defaultInput?.willValidate === false) {
-      this.invalid = false;
-    } else if (this.__hasReportedError) {
-      this.invalid = true;
-    }
+    this._followValidity();
 
     // Custom states always reflect the current snapshot — cheap, and covers
     // validity/disabled changes that aren't tied to a single reactive property.
@@ -351,7 +381,16 @@ export class BlkControl extends BlkMixinFormAssociated(LitElement) {
 
     // Checking a radio from script unchecks its group siblings natively, with no event:
     // tell their hosts, or they keep a stale `checked` and steal it back on next render.
-    if (props.has('checked') && this.checked && this.__defaultInput) {
+    // Joining a group (new `name`, `type` or `form`) while checked does the same. A
+    // changed `required` changes the validity of the whole group (`valueMissing` is
+    // shared), so the siblings must re-read it too.
+    const joinedGroupChecked =
+      this.checked &&
+      (props.has('checked') ||
+        props.has('name') ||
+        props.has('type') ||
+        (props as Map<PropertyKey, unknown>).has('__formAttr'));
+    if (this.__defaultInput && (joinedGroupChecked || props.has('required'))) {
       syncRadioGroupSiblings(this.__defaultInput);
     }
 
@@ -366,7 +405,13 @@ export class BlkControl extends BlkMixinFormAssociated(LitElement) {
     const isReset = this.__fromReset;
     this.__fromReset = false;
 
-    if (this._shouldSyncFormState(props) && !isReset) {
+    // While a `change` is still being dispatched, its bubble listener emits instead.
+    const duringChange = !!this.__pendingChange && this.__pendingChange.eventPhase !== Event.NONE;
+    if (duringChange) {
+      this.__renderedChange = this.__pendingChange;
+    }
+
+    if (this._shouldSyncFormState(props) && !isReset && !duringChange) {
       this.dispatchEvent(new BlkFormValidationEvent(this.validity));
     }
   }
@@ -400,6 +445,7 @@ export class BlkControl extends BlkMixinFormAssociated(LitElement) {
         slot="embedded"
         class="control"
         name="${this.name}"
+        form="${this.__formAttr ?? nothing}"
         type="${this.type}"
         .value="${live(this.value)}"
         .defaultChecked="${this.hasAttribute('checked')}"
@@ -480,26 +526,48 @@ export class BlkControl extends BlkMixinFormAssociated(LitElement) {
 
   /**
    * Mirror the native input's live state back onto the host.
-   * Driven by the root `change`/`reset` listeners; setting `checked` triggers
+   * Driven by the radio group registry and form reset (a `change` goes through
+   * `_onChangeCapture` and `_onChange`); setting `checked` triggers
    * `updated()`, which syncs custom states and dispatches the validation event.
    * The native `change` itself bubbles through the light-DOM child, so consumers
    * still receive a `change` event on the host without manual re-dispatch.
    */
   private _syncFromNative = () => {
+    this._syncStateFromNative();
+    // Driven by script or reset, never by this control's user: follow the validity, but
+    // never raise the first error.
+    this._followValidity();
+  };
+
+  /**
+   * A valid control never keeps an error. A failing one shows it only if it has already
+   * shown it once: a `checked` or a constraint set by script never raises the first one.
+   * A disabled control is barred from validation (`willValidate` is false) but its
+   * `validity` still reports the failure, so check both.
+   */
+  private _followValidity() {
+    if (this.validity.valid || this.__defaultInput?.willValidate === false) {
+      this.invalid = false;
+    } else if (this.__hasReportedError) {
+      this.invalid = true;
+    }
+  }
+
+  /** Copies the native state to the host; returns whether `checked` changed. */
+  private _syncStateFromNative() {
     const input = this.__defaultInput;
     if (!input) {
-      return;
+      return false;
     }
-    if (this.checked !== input.checked) {
+    const checkedChanged = this.checked !== input.checked;
+    if (checkedChanged) {
       this.checked = input.checked;
     }
     if (this.indeterminate !== input.indeterminate) {
       this.indeterminate = input.indeterminate;
     }
-    if (this.__hasInteracted) {
-      this._validate();
-    }
-  };
+    return checkedChanged;
+  }
 
   /** Shows or clears the error from the native validity, and remembers having shown it. */
   private _validate() {
@@ -507,24 +575,46 @@ export class BlkControl extends BlkMixinFormAssociated(LitElement) {
     this.__hasReportedError ||= this.invalid;
   }
 
-  private _onChange = (ev: Event) => {
+  /** Whether a `change` concerns this host: its own input, or a radio of its group. */
+  private _changeSource(ev: Event): 'own' | 'sibling' | undefined {
     const target = ev.target;
-    if (!(target instanceof HTMLInputElement)) {
-      return;
-    }
     const input = this.__defaultInput;
-    const isOwnInput = target === input;
+    if (!(target instanceof HTMLInputElement) || !input) {
+      return undefined;
+    }
+    if (target === input) {
+      return 'own';
+    }
     // A sibling radio in the same group was selected → this one was deselected
     // natively, without firing an event on it.
-    const isGroupSibling = !!input && isRadioGroupSibling(input, target);
+    return isRadioGroupSibling(input, target) ? 'sibling' : undefined;
+  }
 
-    if (isOwnInput) {
+  /** Capture phase: state only (see connectedCallback()). */
+  private _onChangeCapture = (ev: Event) => {
+    const source = this._changeSource(ev);
+    if (source === 'own') {
       this.__hasInteracted = true;
+    }
+    if (source) {
+      this.__pendingChange = this._syncStateFromNative() ? ev : undefined;
+    }
+  };
+
+  /** Bubble phase: validation, after the page's own listeners (see connectedCallback()). */
+  private _onChange = (ev: Event) => {
+    if (this._changeSource(ev) && this.__hasInteracted) {
       this._validate();
     }
-
-    if (isOwnInput || isGroupSibling) {
-      this._syncFromNative();
+    if (this.__pendingChange === ev) {
+      const rendered = this.__renderedChange === ev;
+      this.__pendingChange = undefined;
+      this.__renderedChange = undefined;
+      // If updated() already ran between capture and bubble, emit here (after page
+      // listeners). Otherwise (synchronous click()), updated() runs next and emits once.
+      if (rendered) {
+        this.dispatchEvent(new BlkFormValidationEvent(this.validity));
+      }
     }
   };
 

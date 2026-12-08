@@ -540,13 +540,7 @@ export class BlkInput extends BlkMixinFormAssociated(LitElement) {
         if (input.value !== this.value) {
           input.value = this.value;
         }
-        // Any value change, typed or set by script: a valid value clears the error, and an
-        // invalid one brings it back only if this field has already shown it.
-        if (input.validity.valid) {
-          this.invalid = false;
-        } else if (this.__hasReportedError) {
-          this.invalid = true;
-        }
+        this._followValidity(input);
       }
     }
     super.update(props);
@@ -556,7 +550,7 @@ export class BlkInput extends BlkMixinFormAssociated(LitElement) {
     super.firstUpdated(_props);
     const input = this.__defaultInput;
     if (input) {
-      this._syncFormState(input, this.value);
+      this._syncFormState(input);
     }
   }
 
@@ -576,7 +570,7 @@ export class BlkInput extends BlkMixinFormAssociated(LitElement) {
     if (this._shouldSyncFormState(props)) {
       const isReset = this.__fromReset;
       this.__fromReset = false;
-      this._syncFormState(input, this.value);
+      this._syncFormState(input);
       // A changed constraint follows the same rule as a changed value (see update()).
       // Lifted, or the control is now barred from validation: no stale error is left
       // behind. Now failing: the error comes back only if this field has already shown
@@ -795,6 +789,7 @@ export class BlkInput extends BlkMixinFormAssociated(LitElement) {
   }
 
   formResetCallback() {
+    const input = this.__defaultInput;
     const resetRequiresValueUpdate = this.value !== this.__defaultValue;
 
     this.value = this.__defaultValue;
@@ -803,6 +798,14 @@ export class BlkInput extends BlkMixinFormAssociated(LitElement) {
     this.__hasInteracted = false;
     this.__hasUserEdited = false;
     this.__hasReportedError = false;
+
+    // Even when `this.value === this.__defaultValue` (e.g. `badInput` like "-" on
+    // type="number" or partial date), the inner control and ElementInternals may still
+    // hold a `badInput` state that must be cleared and re-synced.
+    if (!resetRequiresValueUpdate && input) {
+      input.value = this.__defaultValue;
+      this._syncFormState(input);
+    }
   }
 
   formStateRestoreCallback(state: File | string | FormData | null) {
@@ -811,15 +814,13 @@ export class BlkInput extends BlkMixinFormAssociated(LitElement) {
     }
   }
 
-  private _syncFormState(
-    input: HTMLInputElement | HTMLTextAreaElement,
-    formValue: string = this.value
-  ) {
-    if (!input) {
-      return;
-    }
-
-    this.setFormValue(formValue);
+  /**
+   * Submits what the control holds, the same value its validity is computed from: the
+   * browser sanitizes it per type (`value="abc"` on a number is `""`), so `this.value`
+   * may differ.
+   */
+  private _syncFormState(input: HTMLInputElement | HTMLTextAreaElement) {
+    this.setFormValue(input.value);
 
     if (input.validity.valid) {
       this.setValidity(input.validity);
@@ -900,6 +901,9 @@ export class BlkInput extends BlkMixinFormAssociated(LitElement) {
     if (!form) {
       return;
     }
+    if (this.__defaultInput) {
+      this._catchUpValidity(this.__defaultInput);
+    }
     const elements = Array.from(form.elements);
     const submitButtons = [
       ...elements.filter(
@@ -936,9 +940,44 @@ export class BlkInput extends BlkMixinFormAssociated(LitElement) {
     this.requestSubmit(null);
   }
 
+  /**
+   * After a value change, typed or set by script: a valid value clears the error, and an
+   * invalid one brings it back only if this field has already shown it.
+   */
+  private _followValidity(input: HTMLInputElement | HTMLTextAreaElement) {
+    if (input.validity.valid) {
+      this.invalid = false;
+    } else if (this.__hasReportedError) {
+      this.invalid = true;
+    }
+  }
+
+  /**
+   * An edit can change validity without changing the value, so no update syncs it: "-" in
+   * a number field is `badInput` with value "" (an `input` event, same value), and a
+   * partly typed date is `badInput` with no `input` event at all. Called on `input`, on
+   * blur and before an implicit submission, so the form never submits a stale verdict.
+   */
+  private _catchUpValidity(input: HTMLInputElement | HTMLTextAreaElement) {
+    if (
+      input.value !== this.value ||
+      (input.validity.valid === this.validity.valid &&
+        input.validity.badInput === this.validity.badInput)
+    ) {
+      return;
+    }
+    this._syncFormState(input);
+    this._followValidity(input);
+    this.dispatchEvent(new BlkFormValidationEvent(this.validity));
+  }
+
   private _onInput({target}: Event) {
-    const newValue = (target as HTMLInputElement).value;
-    this.value = newValue;
+    const input = target as HTMLInputElement | HTMLTextAreaElement;
+    if (input.value !== this.value) {
+      this.value = input.value;
+    } else {
+      this._catchUpValidity(input);
+    }
     this._markAsInteracted();
     this.__hasUserEdited = true;
   }
@@ -947,6 +986,9 @@ export class BlkInput extends BlkMixinFormAssociated(LitElement) {
   // (retargeted) — re-dispatching them would fire each one twice.
   private _onBlur() {
     const input = this.__defaultInput;
+    if (input) {
+      this._catchUpValidity(input);
+    }
     if (input && this.__hasUserEdited) {
       this.invalid = !input.validity.valid;
       this.__hasReportedError ||= this.invalid;

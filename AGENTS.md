@@ -23,6 +23,14 @@ Tests run in Vitest browser mode on **chromium and webkit**, with `chai-a11y-axe
 - Platform behaviors: declare `static internalsBehaviors` and read them with `getBehavior()`. Never store them in class fields from `createBehaviors()` (runs inside `super()`, fields reset after).
 - `blk-control-ssr` never creates its control; browser-only code is guarded by `isServer`.
 
+## What gets fixed
+
+A reproduced divergence between the host and its native control is fixed only if (1) it is reachable with the documented API and a realistic page or user flow, and (2) the form then submits a wrong value, or submits while invalid. Anything else is documented as a limitation or dropped — reproducing it is not enough. Accepted, out of scope:
+
+- Merging radio groups by moving a checked radio into another form that already has a checked radio of the same name.
+- Writing state on `nativeControl` (`checked`, `value`, attributes). It is for reading and for `setCustomValidity()`; state goes through the host.
+- Stopping `change` in a `window` capture listener (it would break any delegated listener on the page, not only these components).
+
 ## Agents
 
-Reviewers live in `.claude/agents/`; the `/review-changes` skill decides which ones run. After a fix, re-verify with tests, not with another review.
+Reviewers live in `.claude/agents/`; the `/review-changes` skill decides which ones run. After a fix, re-verify with tests, not with another review. `/review-changes` only sees the diff; `/audit <package>` reads a whole package for host/native-control divergences (what is submitted, validity, form owner, radio group, events) and reproduces each finding in the browser — use it for bugs in code nobody touched.

@@ -1,4 +1,5 @@
 import {suite, assert, expect, vi, test, chai} from 'vitest';
+import {userEvent} from 'vitest/browser';
 import {fixture} from '@open-wc/testing-helpers';
 import {chaiA11yAxe} from 'chai-a11y-axe';
 import {getDiffableHTML} from '@open-wc/semantic-dom-diff/get-diffable-html.js';
@@ -657,6 +658,129 @@ suite('BlkInput', () => {
       form.reset();
       await el.updateComplete;
       assert.equal(el.value, 'Initial value');
+    });
+
+    test('an edit that changes validity but not value (badInput) blocks submission', async () => {
+      const form = (await fixture(
+        html`<form><blk-input type="number" name="n" label="Number"></blk-input></form>`
+      )) as HTMLFormElement;
+      el = form.querySelector('blk-input')!;
+      const onSubmit = vi.fn((ev: Event) => ev.preventDefault());
+      form.addEventListener('submit', onSubmit);
+      const onValidation = vi.fn();
+      el.addEventListener('validation', onValidation);
+
+      el.nativeControl!.focus();
+      await userEvent.keyboard('-');
+      await el.updateComplete;
+
+      assert.isTrue(el.nativeControl!.validity.badInput);
+      assert.equal(el.value, '');
+      assert.isFalse(el.checkValidity(), 'the host follows the control validity');
+      expect(onValidation).toHaveBeenCalledTimes(1);
+      el.addEventListener('invalid', (ev) => ev.preventDefault());
+      form.requestSubmit();
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    test('a partly typed date (badInput, no input event) blocks submission', async () => {
+      const form = (await fixture(
+        html`<form>
+          <blk-input type="date" name="d" label="Date"></blk-input>
+          <button>Send</button>
+        </form>`
+      )) as HTMLFormElement;
+      el = form.querySelector('blk-input')!;
+      const onSubmit = vi.fn((ev: Event) => ev.preventDefault());
+      form.addEventListener('submit', onSubmit);
+      el.addEventListener('invalid', (ev) => ev.preventDefault());
+
+      el.nativeControl!.focus();
+      await userEvent.keyboard('12');
+      assert.isTrue(el.nativeControl!.validity.badInput);
+
+      // Clicking the button blurs the field first.
+      await userEvent.click(form.querySelector('button')!);
+      expect(onSubmit).not.toHaveBeenCalled();
+      assert.isFalse(el.checkValidity());
+
+      // Enter in the field (implicit submission) is blocked too.
+      el.nativeControl!.focus();
+      await userEvent.keyboard('{Enter}');
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    test('submits the sanitized value its validity is computed from', async () => {
+      const form = (await fixture(
+        html`<form><blk-input type="number" name="n" label="Number" value="abc"></blk-input></form>`
+      )) as HTMLFormElement;
+      el = form.querySelector('blk-input')!;
+      await el.updateComplete;
+
+      assert.equal(el.nativeControl!.value, '');
+      assert.isTrue(el.checkValidity());
+      assert.equal(new FormData(form).get('n'), '');
+    });
+
+    test('form.reset() clears badInput even when value stayed equal to the default', async () => {
+      const form = (await fixture(
+        html`<form><blk-input type="number" name="n" label="Number"></blk-input></form>`
+      )) as HTMLFormElement;
+      el = form.querySelector('blk-input')!;
+      await el.updateComplete;
+
+      el.nativeControl!.focus();
+      await userEvent.keyboard('-');
+      await el.updateComplete;
+      assert.isFalse(el.validity.valid);
+
+      form.reset();
+      await el.updateComplete;
+
+      assert.isFalse(el.nativeControl!.validity.badInput);
+      assert.isTrue(el.validity.valid);
+      assert.isTrue(form.checkValidity());
+    });
+
+    test('a partly typed date (badInput, no input event) updates validity from valueMissing on blur', async () => {
+      const form = (await fixture(
+        html`<form>
+          <blk-input type="date" name="d" label="Date" required></blk-input>
+          <button type="button">Other</button>
+        </form>`
+      )) as HTMLFormElement;
+      el = form.querySelector('blk-input')!;
+      await el.updateComplete;
+      assert.isTrue(el.validity.valueMissing);
+
+      el.nativeControl!.focus();
+      await userEvent.keyboard('12');
+      await userEvent.click(form.querySelector('button')!);
+      await el.updateComplete;
+
+      assert.isTrue(el.validity.badInput);
+      assert.isFalse(el.checkValidity());
+    });
+
+    test('programmatic changes still emit validation after a no-op form reset', async () => {
+      const form = (await fixture(
+        html`<form><blk-input name="n" label="Name" required></blk-input></form>`
+      )) as HTMLFormElement;
+      el = form.querySelector('blk-input')!;
+      await el.updateComplete;
+      form.checkValidity();
+      await el.updateComplete;
+      assert.isTrue(el.invalid);
+
+      form.reset();
+      await el.updateComplete;
+      assert.isFalse(el.invalid);
+
+      const spy = vi.fn();
+      el.addEventListener('validation', spy);
+      el.value = 'Ada';
+      await el.updateComplete;
+      expect(spy).toHaveBeenCalledOnce();
     });
 
     test('should preserve the current value when name changes', async () => {

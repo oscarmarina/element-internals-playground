@@ -61,8 +61,10 @@ const safeMatches = (el: Element | null | undefined, selector: string): boolean 
  *
  * It is the component's own policy, modelled on the native `:user-invalid` without reading
  * it. One limit comes from not owning the input: attributes changed directly on it
- * (`required`, `disabled`, `checked`) are not observed, so the state catches up on the
- * next sync.
+ * (`required`, `disabled`, `checked`, `form`) are not observed, so the state catches up on
+ * the next sync. The input's `form` attribute is copied to the host when the input is
+ * adopted, so both belong to the same form; an ancestor's `stopPropagation()` on
+ * `change` skips the error, never the `checked` state.
  *
  * The component also keeps an explicit `aria-invalid` on the adopted input, mirroring
  * `:state(invalid)`, so a required, unchecked control is not exposed as invalid before any
@@ -416,10 +418,15 @@ export class BlkControlSSR extends BlkMixinFormAssociated(LitElement) {
     }
     this.internals.role = 'none';
     // Not notified of radio-group deselection (the host owns no value),
-    // so observe the root — `change` bubbles from the light-DOM input.
+    // so observe the root, in two phases (as `<blk-control>` does):
+    // - capture: refresh the states before any ancestor hears the event, so a
+    //   `stopPropagation()` up the tree cannot leave the indicator stale;
+    // - bubble: report the error and emit `validation` after the page's listeners, which
+    //   may have just lifted an external error with `setCustomValidity('')`.
     // Native form reset is handled by formResetCallback() (FACE lifecycle),
     // which fires after the browser has already restored all control values.
     this.__root = this.getRootNode() as Document | ShadowRoot;
+    this.__root.addEventListener('change', this._onRootChangeCapture, true);
     this.__root.addEventListener('change', this._onRootChange);
     // Reconnected (e.g. moved in the DOM): neither `firstUpdated` nor `slotchange` runs
     // again, so restore what `disconnectedCallback` removed from the adopted input.
@@ -427,6 +434,7 @@ export class BlkControlSSR extends BlkMixinFormAssociated(LitElement) {
   }
 
   override disconnectedCallback() {
+    this.__root?.removeEventListener('change', this._onRootChangeCapture, true);
     this.__root?.removeEventListener('change', this._onRootChange);
     this.__root = undefined;
     this._detachInput();
@@ -481,8 +489,17 @@ export class BlkControlSSR extends BlkMixinFormAssociated(LitElement) {
     if (input) {
       // Reflect type for the indicator shape.
       this.setAttribute('type', input.type);
+      // Join the input's form: the FACE callbacks (reset, restore) come from the host's
+      // own form owner, so an input with `form="…"` would otherwise be reset unseen.
+      const formId = input.getAttribute('form');
+      if (formId === null) {
+        this.removeAttribute('form');
+      } else {
+        this.setAttribute('form', formId);
+      }
     } else {
       this.removeAttribute('type');
+      this.removeAttribute('form');
     }
     this._listenToInput();
     this._syncStates();
@@ -530,13 +547,27 @@ export class BlkControlSSR extends BlkMixinFormAssociated(LitElement) {
     this._syncStates();
   };
 
-  private _onRootChange = (ev: Event) => {
+  /** Whether a `change` concerns this host: its own input, or a radio of its group. */
+  private _concerns(ev: Event) {
     const target = ev.target;
     const input = this.__defaultInput;
-    if (!input || !(target instanceof HTMLInputElement)) {
-      return;
+    return (
+      !!input &&
+      target instanceof HTMLInputElement &&
+      (target === input || isRadioGroupSibling(input, target))
+    );
+  }
+
+  /** Capture phase: states only (see connectedCallback()). */
+  private _onRootChangeCapture = (ev: Event) => {
+    if (this._concerns(ev)) {
+      this._syncStates();
     }
-    if (target === input || isRadioGroupSibling(input, target)) {
+  };
+
+  /** Bubble phase: error and `validation`, after the page's own listeners. */
+  private _onRootChange = (ev: Event) => {
+    if (this._concerns(ev)) {
       // A user's change that leaves the control failing shows the error at once.
       this.__hasReportedError ||= this._isFailing;
       this._syncStates();

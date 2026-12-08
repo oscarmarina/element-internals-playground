@@ -16,6 +16,7 @@
 
 ## testing
 **/coverage
+**/test/zz-audit-*
 **/reports
 **/__snapshots__
 **/screenshots

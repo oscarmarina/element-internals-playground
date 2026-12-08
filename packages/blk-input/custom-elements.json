@@ -634,15 +634,9 @@
                   "type": {
                     "text": "HTMLInputElement | HTMLTextAreaElement"
                   }
-                },
-                {
-                  "name": "formValue",
-                  "default": "this.value",
-                  "type": {
-                    "text": "string"
-                  }
                 }
-              ]
+              ],
+              "description": "Submits what the control holds, the same value its validity is computed from: the\nbrowser sanitizes it per type (`value=\"abc\"` on a number is `\"\"`), so `this.value`\nmay differ."
             },
             {
               "kind": "method",
@@ -707,6 +701,34 @@
               "name": "_implicitSubmit",
               "privacy": "private",
               "description": "The inner control lives in the shadow tree, so the browser's implicit submission\nnever reaches the owner form. Emulate it per spec: activate the form's default\nbutton (keeping it as the `submitter`, with its `formaction`/`name`/`value`) and do\nnothing if that button is disabled. Without a submit button, submit only when this\nis the form's single field that blocks implicit submission.\nhttps://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission"
+            },
+            {
+              "kind": "method",
+              "name": "_followValidity",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "input",
+                  "type": {
+                    "text": "HTMLInputElement | HTMLTextAreaElement"
+                  }
+                }
+              ],
+              "description": "After a value change, typed or set by script: a valid value clears the error, and an\ninvalid one brings it back only if this field has already shown it."
+            },
+            {
+              "kind": "method",
+              "name": "_catchUpValidity",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "input",
+                  "type": {
+                    "text": "HTMLInputElement | HTMLTextAreaElement"
+                  }
+                }
+              ],
+              "description": "An edit can change validity without changing the value, so no update syncs it: \"-\" in\na number field is `badInput` with value \"\" (an `input` event, same value), and a\npartly typed date is `badInput` with no `input` event at all. Called on `input`, on\nblur and before an implicit submission, so the form never submits a stale verdict."
             },
             {
               "kind": "method",
@@ -1872,15 +1894,9 @@
                   "type": {
                     "text": "HTMLInputElement | HTMLTextAreaElement"
                   }
-                },
-                {
-                  "name": "formValue",
-                  "default": "this.value",
-                  "type": {
-                    "text": "string"
-                  }
                 }
               ],
+              "description": "Submits what the control holds, the same value its validity is computed from: the\nbrowser sanitizes it per type (`value=\"abc\"` on a number is `\"\"`), so `this.value`\nmay differ.",
               "inheritedFrom": {
                 "name": "BlkInput",
                 "module": "src/BlkInput.ts"
@@ -1969,6 +1985,42 @@
               "name": "_implicitSubmit",
               "privacy": "private",
               "description": "The inner control lives in the shadow tree, so the browser's implicit submission\nnever reaches the owner form. Emulate it per spec: activate the form's default\nbutton (keeping it as the `submitter`, with its `formaction`/`name`/`value`) and do\nnothing if that button is disabled. Without a submit button, submit only when this\nis the form's single field that blocks implicit submission.\nhttps://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission",
+              "inheritedFrom": {
+                "name": "BlkInput",
+                "module": "src/BlkInput.ts"
+              }
+            },
+            {
+              "kind": "method",
+              "name": "_followValidity",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "input",
+                  "type": {
+                    "text": "HTMLInputElement | HTMLTextAreaElement"
+                  }
+                }
+              ],
+              "description": "After a value change, typed or set by script: a valid value clears the error, and an\ninvalid one brings it back only if this field has already shown it.",
+              "inheritedFrom": {
+                "name": "BlkInput",
+                "module": "src/BlkInput.ts"
+              }
+            },
+            {
+              "kind": "method",
+              "name": "_catchUpValidity",
+              "privacy": "private",
+              "parameters": [
+                {
+                  "name": "input",
+                  "type": {
+                    "text": "HTMLInputElement | HTMLTextAreaElement"
+                  }
+                }
+              ],
+              "description": "An edit can change validity without changing the value, so no update syncs it: \"-\" in\na number field is `badInput` with value \"\" (an `input` event, same value), and a\npartly typed date is `badInput` with no `input` event at all. Called on `input`, on\nblur and before an implicit submission, so the form never submits a stale verdict.",
               "inheritedFrom": {
                 "name": "BlkInput",
                 "module": "src/BlkInput.ts"

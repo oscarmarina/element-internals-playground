@@ -1,4 +1,5 @@
 import {suite, assert, expect, vi, test} from 'vitest';
+import {userEvent} from 'vitest/browser';
 import {fixture, fixtureCleanup} from '@open-wc/testing-helpers';
 import {html} from 'lit';
 import {BlkControlSSR} from '../src/BlkControlSSR.js';
@@ -521,6 +522,79 @@ suite('BlkControlSSR', () => {
       `);
       await tick();
       assert.isFalse(new FormData(form).has('terms'));
+      fixtureCleanup();
+    });
+  });
+
+  suite('Change listeners up the tree', () => {
+    test('the indicator follows a click even if an ancestor stops the change', async () => {
+      const form = await fixture<HTMLFormElement>(html`
+        <form>
+          <blk-control-ssr>
+            <input slot="embedded" id="t" type="checkbox" name="terms" />
+            <label slot="embedded" for="t">x</label>
+          </blk-control-ssr>
+        </form>
+      `);
+      const el = form.querySelector<BlkControlSSR>('blk-control-ssr')!;
+      await el.updateComplete;
+      form.addEventListener('change', (ev) => ev.stopPropagation());
+
+      await userEvent.click(el.nativeControl!);
+
+      assert.isTrue(el.checked);
+      assert.isTrue(getState(el, ':state(checked)'));
+      fixtureCleanup();
+    });
+
+    test('a page change listener lifts an external error before the component validates', async () => {
+      const form = await fixture<HTMLFormElement>(html`
+        <form>
+          <blk-control-ssr>
+            <input slot="embedded" id="t" type="checkbox" name="news" checked />
+            <label slot="embedded" for="t">x</label>
+          </blk-control-ssr>
+        </form>
+      `);
+      const el = form.querySelector<BlkControlSSR>('blk-control-ssr')!;
+      await el.updateComplete;
+      el.nativeControl!.setCustomValidity('Already subscribed');
+      el.checkValidity();
+      assert.isTrue(getState(el, ':state(invalid)'));
+      form.addEventListener('change', () => el.nativeControl!.setCustomValidity(''));
+
+      await userEvent.click(el.nativeControl!);
+
+      assert.isFalse(el.checked);
+      assert.isFalse(getState(el, ':state(invalid)'));
+      fixtureCleanup();
+    });
+  });
+
+  suite('Form owner', () => {
+    test('an input with form="…" takes the host into that form, so its reset is seen', async () => {
+      const root = await fixture<HTMLDivElement>(html`
+        <div>
+          <form id="form-a"></form>
+          <form id="form-b">
+            <blk-control-ssr>
+              <input slot="embedded" id="t" type="checkbox" name="terms" form="form-a" />
+              <label slot="embedded" for="t">x</label>
+            </blk-control-ssr>
+          </form>
+        </div>
+      `);
+      const [formA] = Array.from(root.querySelectorAll('form'));
+      const el = root.querySelector<BlkControlSSR>('blk-control-ssr')!;
+      await el.updateComplete;
+      assert.equal(el.form, formA);
+
+      await userEvent.click(el.nativeControl!);
+      assert.isTrue(getState(el, ':state(checked)'));
+      formA.reset();
+
+      assert.isFalse(el.checked);
+      assert.isFalse(getState(el, ':state(checked)'));
       fixtureCleanup();
     });
   });

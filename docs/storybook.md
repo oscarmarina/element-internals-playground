@@ -241,7 +241,7 @@ Comprobado: funciona con nuestros elementos aunque los estilos estén en el shad
 - **Es una beta** (`11.0.0-beta.x`), con la versión **fijada sin `^`** en todos los `package.json`: entre betas puede haber cambios incompatibles, así que se sube a propósito y en todos los paquetes a la vez. Puede haber errores propios de Storybook. Si algo raro no tiene explicación en el código, busca la incidencia en el repositorio de Storybook antes de gastar horas.
 - `setCustomElementsManifest()` está **deprecado** y no se usa en este repo.
 - **No hay tests en Storybook**, ni funcionales (`play`, addon de Vitest) ni visuales. `fn()` se importa de `storybook/test`, pero solo es el espía que alimenta el panel Actions.
-- Las reglas de comportamiento de los elementos (error solo con "user validity", nombre accesible, `referenceTarget`…) están en `CLAUDE.md`. Una story no debe saltárselas.
+- Las reglas de comportamiento de los elementos (error solo con "user validity", nombre accesible, `referenceTarget`…) están en `AGENTS.md`. Una story no debe saltárselas.
 
 ## 11. Chuleta de comandos
 

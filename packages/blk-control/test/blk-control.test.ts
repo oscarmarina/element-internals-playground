@@ -4,6 +4,7 @@ import {fixture, fixtureCleanup} from '@open-wc/testing-helpers';
 import {chaiA11yAxe} from 'chai-a11y-axe';
 import {getDiffableHTML} from '@open-wc/semantic-dom-diff/get-diffable-html.js';
 import {html} from 'lit';
+import type {BlkFormValidationEvent} from '@blockquote-playground/blk-mixin-element-internals';
 import {BlkControl} from '../src/BlkControl.js';
 import '../src/define/blk-control.js';
 
@@ -20,7 +21,7 @@ const getState = (el: Element, pseudo: string) => el.matches(pseudo);
 // form participation, validation, reset, and radio-group behaviour. The host is NOT
 // form-associated; it keeps ElementInternals only for custom states, proxies the
 // validation API to the native input, and dispatches `validation` events. The host
-// mirrors `checked`/`indeterminate` from the native input via root-level
+// mirrors `checked`/`indeterminate` from the native input via root-level (capture)
 // `change`/`reset` listeners.
 
 suite('BlkControl', () => {
@@ -154,6 +155,56 @@ suite('BlkControl', () => {
       fixtureCleanup();
     });
 
+    test('checked is already in sync inside change listeners', async () => {
+      const form = await fixture<HTMLFormElement>(html`
+        <form><blk-control label="Accept"></blk-control></form>
+      `);
+      const el = form.querySelector<BlkControl>('blk-control')!;
+      const seen: boolean[] = [];
+      el.addEventListener('change', () => seen.push(el.checked));
+      form.addEventListener('change', () => seen.push(el.checked));
+
+      await userEvent.click(el.nativeControl!);
+      await el.updateComplete;
+
+      assert.deepEqual(seen, [true, true]);
+      fixtureCleanup();
+    });
+
+    test('a property set from a change listener does not undo the click', async () => {
+      const el = await fixture<BlkControl>(html`<blk-control label="Accept"></blk-control>`);
+      el.addEventListener('change', () => {
+        el.label = el.checked ? 'Accepted' : 'Accept';
+      });
+
+      await userEvent.click(el.nativeControl!);
+      await el.updateComplete;
+
+      assert.isTrue(el.checked);
+      assert.isTrue(el.nativeControl!.checked);
+      assert.equal(el.label, 'Accepted');
+      fixtureCleanup();
+    });
+
+    test('stays in sync when an ancestor stops the change event', async () => {
+      const form = await fixture<HTMLFormElement>(html`
+        <form><blk-control name="opt" label="Accept"></blk-control></form>
+      `);
+      const el = form.querySelector<BlkControl>('blk-control')!;
+      form.addEventListener('change', (ev) => ev.stopPropagation());
+
+      await userEvent.click(el.nativeControl!);
+      await el.updateComplete;
+      assert.isTrue(el.checked);
+
+      // An unrelated render must not uncheck the native input behind the user's back.
+      el.label = 'Accept terms';
+      await el.updateComplete;
+      assert.isTrue(el.nativeControl!.checked);
+      assert.isTrue(new FormData(form).has('opt'));
+      fixtureCleanup();
+    });
+
     test('does not toggle when disabled', async () => {
       const el = await fixture<BlkControl>(html`<blk-control label="x" disabled></blk-control>`);
       el.nativeControl!.click();
@@ -212,6 +263,27 @@ suite('BlkControl', () => {
       await r2.updateComplete;
       assert.isTrue(r2.nativeControl!.checked);
       assert.isFalse(r1.nativeControl!.checked);
+      fixtureCleanup();
+    });
+
+    test('renaming a checked radio into another group deselects the old member', async () => {
+      const form = await fixture<HTMLFormElement>(html`
+        <form>
+          <blk-control type="radio" name="ga" value="a" label="A" checked></blk-control>
+          <blk-control type="radio" name="gb" value="b" label="B" checked></blk-control>
+        </form>
+      `);
+      const [r1, r2] = Array.from(form.querySelectorAll<BlkControl>('blk-control'));
+
+      r2.name = 'ga';
+      await r2.updateComplete;
+      await r1.updateComplete;
+
+      assert.isFalse(r1.checked, 'the old member follows its native input');
+      // An unrelated render of the deselected radio must not steal the selection back.
+      r1.label = 'A (renamed)';
+      await r1.updateComplete;
+      assert.equal(new FormData(form).get('ga'), 'b');
       fixtureCleanup();
     });
 
@@ -353,6 +425,150 @@ suite('BlkControl', () => {
         assert.isFalse(el.nativeControl!.checked, 'one click is enough');
         assert.isFalse(el.checked);
         assert.isFalse(el.invalid);
+        fixtureCleanup();
+      });
+
+      test('validation after a click carries the validity left by the page change listeners', async () => {
+        const form = await fixture<HTMLFormElement>(
+          html`<form><blk-control name="news" label="News" checked></blk-control></form>`
+        );
+        const el = form.querySelector<BlkControl>('blk-control')!;
+        await el.updateComplete;
+        el.nativeControl!.setCustomValidity('Already subscribed');
+        el.invalid = true;
+        await el.updateComplete;
+        form.addEventListener('change', () => el.nativeControl!.setCustomValidity(''));
+        const seen: boolean[] = [];
+        el.addEventListener('validation', (ev) => seen.push((ev as BlkFormValidationEvent).valid));
+
+        await userEvent.click(el.nativeControl!);
+        await el.updateComplete;
+        await el.updateComplete;
+
+        assert.deepEqual(seen, [true], 'one validation event, after the page listener');
+        assert.isFalse(el.invalid);
+        fixtureCleanup();
+      });
+
+      test('programmatic nativeControl.click() emits a single validation event', async () => {
+        const form = await fixture<HTMLFormElement>(
+          html`<form><blk-control name="news" label="News" required></blk-control></form>`
+        );
+        const el = form.querySelector<BlkControl>('blk-control')!;
+        await el.updateComplete;
+        const seen: boolean[] = [];
+        el.addEventListener('validation', (ev) => seen.push((ev as BlkFormValidationEvent).valid));
+
+        el.nativeControl!.click();
+        await el.updateComplete;
+        await el.updateComplete;
+
+        assert.deepEqual(seen, [true]);
+        assert.isTrue(el.checked);
+
+        // A subsequent programmatic change must still emit validation.
+        el.checked = false;
+        await el.updateComplete;
+        assert.deepEqual(seen, [true, false]);
+        fixtureCleanup();
+      });
+
+      test('programmatic changes after a stopped change event still emit validation', async () => {
+        const form = await fixture<HTMLFormElement>(
+          html`<form><blk-control name="news" label="News"></blk-control></form>`
+        );
+        const el = form.querySelector<BlkControl>('blk-control')!;
+        await el.updateComplete;
+        form.addEventListener('change', (ev) => ev.stopPropagation());
+        const seen: boolean[] = [];
+        el.addEventListener('validation', (ev) => seen.push((ev as BlkFormValidationEvent).valid));
+
+        await userEvent.click(el.nativeControl!);
+        await el.updateComplete;
+        assert.deepEqual(seen, [], 'stopped change skips validation for that click');
+
+        el.required = true;
+        await el.updateComplete;
+        assert.deepEqual(seen, [true], 'later programmatic changes are not blocked');
+        fixtureCleanup();
+      });
+
+      test('validation after a click reflects required set by a page change listener', async () => {
+        const form = await fixture<HTMLFormElement>(
+          html`<form><blk-control name="news" label="News" checked></blk-control></form>`
+        );
+        const el = form.querySelector<BlkControl>('blk-control')!;
+        await el.updateComplete;
+        form.addEventListener('change', () => {
+          el.required = true;
+        });
+        const seen: boolean[] = [];
+        el.addEventListener('validation', (ev) => seen.push((ev as BlkFormValidationEvent).valid));
+
+        await userEvent.click(el.nativeControl!);
+        await el.updateComplete;
+        await el.updateComplete;
+
+        assert.deepEqual(seen, [false]);
+        assert.isTrue(el.invalid);
+        fixtureCleanup();
+      });
+
+      test('programmatic nativeControl.click() with a page listener setting required emits validation once with final validity', async () => {
+        const form = await fixture<HTMLFormElement>(
+          html`<form><blk-control name="news" label="News" checked></blk-control></form>`
+        );
+        const el = form.querySelector<BlkControl>('blk-control')!;
+        await el.updateComplete;
+        form.addEventListener('change', () => {
+          el.required = true;
+        });
+        const seen: boolean[] = [];
+        el.addEventListener('validation', (ev) => seen.push((ev as BlkFormValidationEvent).valid));
+
+        el.nativeControl!.click();
+        await el.updateComplete;
+        await el.updateComplete;
+
+        assert.deepEqual(seen, [false]);
+        assert.isFalse(el.checkValidity());
+        fixtureCleanup();
+      });
+
+      test('a required change on one radio re-validates its whole group', async () => {
+        const form = await fixture<HTMLFormElement>(html`
+          <form>
+            <blk-control type="radio" name="g" value="a" label="A"></blk-control>
+            <blk-control type="radio" name="g" value="b" label="B"></blk-control>
+          </form>
+        `);
+        const [a, b] = Array.from(form.querySelectorAll<BlkControl>('blk-control'));
+        await a.updateComplete;
+
+        // Set by script before any error was shown: no sibling raises the first one.
+        a.required = true;
+        await a.updateComplete;
+        await b.updateComplete;
+        assert.isFalse(b.nativeControl!.validity.valid);
+        assert.isFalse(b.invalid);
+
+        form.checkValidity();
+        await a.updateComplete;
+        await b.updateComplete;
+        assert.isTrue(a.invalid);
+        assert.isTrue(b.invalid);
+
+        a.required = false;
+        await a.updateComplete;
+        await b.updateComplete;
+        assert.isTrue(b.nativeControl!.validity.valid);
+        assert.isFalse(b.invalid, 'the sibling follows the group validity');
+
+        // Already shown: the error follows the validity back.
+        a.required = true;
+        await a.updateComplete;
+        await b.updateComplete;
+        assert.isTrue(b.invalid);
         fixtureCleanup();
       });
 
@@ -517,6 +733,30 @@ suite('BlkControl', () => {
       await el.updateComplete;
       const data = new FormData(form);
       assert.equal(data.get('opt'), 'yes');
+      fixtureCleanup();
+    });
+
+    test('submits with the form named by its form attribute', async () => {
+      const root = await fixture<HTMLDivElement>(html`
+        <div>
+          <form id="form-a"></form>
+          <form id="form-b">
+            <blk-control name="opt" value="yes" form="form-a" checked></blk-control>
+          </form>
+        </div>
+      `);
+      const [formA, formB] = Array.from(root.querySelectorAll('form'));
+      const el = root.querySelector<BlkControl>('blk-control')!;
+      await el.updateComplete;
+
+      assert.equal(el.form, formA);
+      assert.equal(el.nativeControl!.form, formA);
+      assert.equal(new FormData(formA).get('opt'), 'yes');
+      assert.isFalse(new FormData(formB).has('opt'));
+
+      el.removeAttribute('form');
+      await el.updateComplete;
+      assert.equal(el.nativeControl!.form, formB);
       fixtureCleanup();
     });
 
@@ -716,6 +956,28 @@ suite('BlkControl', () => {
 
       assert.isTrue(el.checked, 'reset restored the authored-checked default');
       expect(spy).not.toHaveBeenCalled();
+      fixtureCleanup();
+    });
+
+    test('programmatic changes still emit validation after a no-op form reset', async () => {
+      const form = await fixture<HTMLFormElement>(
+        html`<form><blk-control name="opt" label="x" required></blk-control></form>`
+      );
+      const el = form.querySelector<BlkControl>('blk-control')!;
+      await el.updateComplete;
+      form.checkValidity();
+      await el.updateComplete;
+      assert.isTrue(el.invalid);
+
+      form.reset();
+      await el.updateComplete;
+      assert.isFalse(el.invalid);
+
+      const spy = vi.fn();
+      el.addEventListener('validation', spy);
+      el.checked = true;
+      await el.updateComplete;
+      expect(spy).toHaveBeenCalledOnce();
       fixtureCleanup();
     });
 
