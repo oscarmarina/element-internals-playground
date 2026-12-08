@@ -1,148 +1,148 @@
-# Guía de Storybook para empezar a trabajar
+# Getting Started with Storybook: A Practical Guide
 
-Esta guía está pensada para quien nunca ha usado Storybook. Al terminarla sabrás arrancarlo, entender qué hay en el repo, escribir una story y resolver los errores más comunes.
+This guide is designed for anyone who has never used Storybook. By the end, you will know how to launch it, understand the repository structure, write a story, and resolve the most common errors.
 
-## 1. Qué es Storybook y para qué sirve aquí
+## 1. What Storybook Is and What It Does Here
 
-Storybook es una aplicación que muestra cada componente **aislado**, sin necesidad de montar una página completa. Cada estado de un componente se escribe como una **story** (una "historia": un ejemplo con unos valores concretos).
+Storybook is an application that renders each component **in isolation**, without needing to build a full page. Each state of a component is written as a **story** (an example with specific values).
 
-En este repo sirve para tres cosas:
+In this repository, it serves three purposes:
 
-1. **Ver y probar a mano** los elementos (`blk-input`, `blk-control`…) con un panel de controles para cambiar sus atributos, sin tocar código.
-2. **Documentar** su API: atributos, eventos, variables CSS, etc.
-3. **Revisar a ojo** lo que los tests unitarios no ven: aspecto, foco, tamaños de pantalla.
+1. **View and manually test** elements (`blk-input`, `blk-control`, etc.) using a controls panel to change their attributes without touching code.
+2. **Document** their API: attributes, events, CSS variables, etc.
+3. **Visually inspect** what unit tests cannot see: appearance, focus states, and screen sizes.
 
-Storybook se usa aquí **solo como demo y documentación**. Los tests están en cada paquete (`packages/<pkg>/test`) y no dependen de Storybook.
+Storybook is used here **strictly as a demo and documentation tool**. Tests live inside each package (`packages/<pkg>/test`) and do not depend on Storybook.
 
-Usamos **Storybook 11 (beta)**. Su novedad para web components es que lee el `custom-elements.json` (el "manifiesto" de cada paquete) y con él construye solo el panel de controles. Antes solo aparecían las propiedades; ahora también slots, eventos, variables CSS, parts, states y métodos.
+We use **Storybook 11**. Its main new feature for web components is that it reads `custom-elements.json` (each package's "manifest") and automatically builds the controls panel from it. Previously, only properties appeared; now slots, events, CSS variables, parts, states, and methods appear too.
 
-## 2. Primer arranque
-
-Requisitos: **Node 22.12 o superior**.
+## 2. First Launch
 
 ```sh
-npm install                          # una sola vez, en la raíz del repo
-npm run storybook                    # arranca el servidor en http://localhost:6006
+npm install                          # run once at the root of the repo
+npm run storybook                    # starts the server at http://localhost:6006
 ```
 
-Storybook 11 ya no abre el navegador por sí solo: abre esa dirección a mano (o añade `-- --open` al comando).
+Storybook 11 no longer opens the browser automatically: open that URL manually (or append `-- --open` to the command).
 
-Verás una barra lateral con los elementos. Elige una story y prueba:
+You will see a sidebar listing the elements. Pick a story and try:
 
-- **Docs** (primera entrada de cada elemento): la tabla con toda su API y todas sus stories juntas.
-- **Controls** (panel inferior): cambia `label`, `required`, `disabled`… y el elemento se actualiza.
-- **Actions**: muestra los eventos que dispara el elemento (si la story lo pide con `fn()`, ver sección 6).
+- **Docs** (first entry under each element): the table containing its full API and all its stories together.
+- **Controls** (bottom panel): change `label`, `required`, `disabled`, etc., and the element updates live.
+- **Actions**: displays the events fired by the element (if the story requests them with `fn()`, see section 6).
 
-## 3. Mapa del repo
+## 3. Repository Map
 
 ```
 .storybook/
-  main.ts            ← configuración principal (dónde están las stories y los manifiestos)
-  preview.ts         ← ajustes globales de todas las stories
-packages/<paquete>/
+  main.ts            ← main configuration (where stories and manifests live)
+  preview.ts         ← global settings for all stories
+packages/<package>/
   stories/
-    <elemento>.stories.ts   ← las stories de ese elemento
-    tsconfig.json           ← para que TypeScript y ESLint entiendan los archivos de stories
-  custom-elements.json      ← manifiesto (se GENERA, no se edita a mano)
+    <element>.stories.ts    ← stories for that element
+    tsconfig.json           ← lets TypeScript and ESLint understand story files
+packages/blk-input/stories/
+  inspector.ts              ← helpers shared by the Inspector stories (section 9)
+  custom-elements.json      ← manifest (GENERATED, never edit manually)
 ```
 
-Hay **un único Storybook en la raíz** que muestra los seis paquetes.
+There is **a single Storybook at the root** that displays the five packages that define elements. `blk-mixin-element-internals` defines none, so it has no stories.
 
-## 4. Anatomía de una story
+## 4. Anatomy of a Story
 
-Este es el ejemplo real de `packages/blk-input/stories/blk-input.stories.ts`, simplificado:
+Here is a simplified real-world example from `packages/blk-input/stories/blk-input.stories.ts`:
 
 ```ts
 import type {Meta, StoryObj} from '@storybook/web-components-vite';
-import '@blockquote-playground/blk-input/blk-input.js'; // registra <blk-input>
+import '@blockquote-playground/blk-input/blk-input.js'; // registers <blk-input>
 
 const meta: Meta = {
-  title: 'blk-input/blk-input', // ruta en la barra lateral
-  component: 'blk-input', // etiqueta del elemento: de aquí salen los controles
-  args: {label: 'Name'}, // valores por defecto de TODAS las stories de este archivo
+  title: 'blk-input/blk-input', // path in the sidebar
+  component: 'blk-input', // element tag: controls are derived from here
+  args: {label: 'Name'}, // default values for ALL stories in this file
 };
 
 export default meta;
 type Story = StoryObj;
 
-export const Default: Story = {}; // usa solo los args del meta
+export const Default: Story = {}; // uses only the args from meta
 
 export const Required: Story = {
-  args: {label: 'Email', type: 'email', required: true}, // cambia o añade args
+  args: {label: 'Email', type: 'email', required: true}, // overrides or adds args
 };
 ```
 
-Ideas clave:
+Key takeaways:
 
-- **`meta`** describe el componente. Es el `export default`.
-- **Cada `export const` es una story.** El nombre se convierte en el título (`Required` → "Required").
-- **`args`** son los valores que se pasan al elemento. Son los mismos que ves en el panel Controls.
-- No hace falta escribir `render`: Storybook crea el elemento y aplica cada arg según su clave (sección 5).
+- **`meta`** describes the component. It is the `export default`.
+- **Each `export const` is a story.** The export name becomes the title (`Required` → "Required").
+- **`args`** are the values passed to the element. They match what you see in the Controls panel.
+- You don't need to write a `render` function: Storybook creates the element and applies each arg based on its key (section 5).
 
-## 5. Cómo se rellenan los controles: el manifiesto
+## 5. How Controls Are Populated: The Manifest
 
-Storybook no mira tu código TypeScript al azar. Lee el **`custom-elements.json`**, que genera la herramienta `cem analyze` a partir de los **comentarios JSDoc** de la clase. Por eso:
+Storybook does not inspect your TypeScript code at random. It reads **`custom-elements.json`**, which the `cem analyze` tool generates from the class's **JSDoc comments**. Therefore:
 
-> **Si algo no aparece en Controls, casi siempre es que falta su JSDoc o que no has regenerado el manifiesto.**
+> **If something doesn't appear in Controls, it almost always means its JSDoc is missing or you haven't regenerated the manifest.**
 
-Qué comentario genera qué fila de controles:
+Which comment generates which row in Controls:
 
-| En la clase (JSDoc)        | Fila en Controls     | Clave del arg                  |
-| -------------------------- | -------------------- | ------------------------------ |
-| `@property` / `@attribute` | Atributo / propiedad | nombre plano: `label`          |
-| `@cssprop [--x=valor]`     | Variable CSS         | `--x`                          |
-| `@slot nombre`             | Slot                 | `nombre-slot` (`default-slot`) |
-| `@fires nombre`            | Evento               | `nombre-event`                 |
-| `@csspart nombre`          | Shadow part          | `nombre-part`                  |
-| `@cssState nombre`         | Estado CSS           | `nombre-state`                 |
-| métodos públicos           | Método               | `nombre-method`                |
+| In the class (JSDoc)       | Row in Controls      | Arg key                      |
+| -------------------------- | -------------------- | ---------------------------- |
+| `@property` / `@attribute` | Attribute / property | plain name: `label`          |
+| `@cssprop [--x=value]`     | CSS variable         | `--x`                        |
+| `@slot name`               | Slot                 | `name-slot` (`default-slot`) |
+| `@fires name`              | Event                | `name-event`                 |
+| `@csspart name`            | Shadow part          | `name-part`                  |
+| `@cssState name`           | CSS state            | `name-state`                 |
+| public methods             | Method               | `name-method`                |
 
-Ejemplo, en `BlkInput.ts`:
+Example in `BlkInput.ts`:
 
 ```ts
 /**
- * @fires validation - Evento con el ValidityState actual.
- * @cssprop [--input-element-outline-color=#79747e] - Color del borde.
+ * @fires validation - Event carrying the current ValidityState.
+ * @cssprop [--input-element-outline-color=#79747e] - Outline color.
  */
 export class BlkInput extends ... {}
 ```
 
-Después de cambiar un JSDoc, regenera:
+After changing a JSDoc comment, regenerate:
 
 ```sh
-npm run analyze     # actualiza custom-elements.json y el README del paquete
+npm run analyze     # updates custom-elements.json and the package README
 ```
 
-**Nunca edites `custom-elements.json` a mano**: se sobrescribe.
+**Never edit `custom-elements.json` manually**: it gets overwritten.
 
-### Cómo se aplica cada arg
+### How Each Arg Is Applied
 
-El render por defecto decide qué hacer según la clave:
+The default renderer decides what to do based on the key:
 
-| Clave                         | Qué hace                                                |
-| ----------------------------- | ------------------------------------------------------- |
-| `--nombre`                    | variable CSS inline en el elemento                      |
-| propiedad del elemento        | asigna la propiedad                                     |
-| atributo que no es propiedad  | `setAttribute` (`true` lo pone vacío, `false` lo quita) |
-| `nombre-event` con función    | listener del evento `nombre`                            |
-| `nombre-slot`, `default-slot` | inserta ese HTML en el slot                             |
-| `nombre-part`, `nombre-state` | regla `::part()` / `:state()` solo para esa story       |
+| Key                          | What it does                                                  |
+| ---------------------------- | ------------------------------------------------------------- |
+| `--name`                     | inline CSS variable on the element                            |
+| element property             | assigns the property                                          |
+| attribute (not a property)   | `setAttribute` (`true` sets empty string, `false` removes it) |
+| `name-event` with a function | event listener for `name`                                     |
+| `name-slot`, `default-slot`  | injects that HTML into the slot                               |
+| `name-part`, `name-state`    | `::part()` / `:state()` rule scoped only to that story        |
 
-Ejemplo con varios tipos a la vez:
+Example combining several types at once:
 
 ```ts
 export const Themed: Story = {
   args: {
     label: 'Name',
     '--input-element-outline-color': 'tomato',
-    'default-slot': '<span>contenido</span>',
+    'default-slot': '<span>content</span>',
   },
 };
 ```
 
-## 6. Eventos y `fn()`
+## 6. Events and `fn()`
 
-Para ver un evento en el panel **Actions**, pasa `fn()` como arg con sufijo `-event`:
+To log an event in the **Actions** panel, pass `fn()` as an arg with the `-event` suffix:
 
 ```ts
 import {fn} from 'storybook/test';
@@ -152,70 +152,70 @@ export const Checkbox: Story = {
 };
 ```
 
-Sin `fn()` el render por defecto **no** registra el evento.
+Without `fn()`, the default renderer **does not** attach a listener for the event.
 
-## 7. Escribir una story nueva, paso a paso
+## 7. Writing a New Story, Step by Step
 
-Ejemplo: quieres una story "deshabilitado" para `blk-input`.
+Example: you want a "disabled" story for `blk-input`.
 
-1. Abre `packages/blk-input/stories/blk-input.stories.ts`.
-2. Añade al final:
+1. Open `packages/blk-input/stories/blk-input.stories.ts`.
+2. Add at the bottom:
    ```ts
    export const Disabled: Story = {
      args: {label: 'Name', disabled: true},
    };
    ```
-3. Guarda. Storybook recarga solo; verás **Disabled** en la barra lateral.
-4. Comprueba que se ve bien y que los controles funcionan.
-5. Pasa el formato y el lint: `npm run lint`.
+3. Save. Storybook auto-reloads; you will see **Disabled** in the sidebar.
+4. Check that it looks right and that the controls work.
+5. Run formatting and linting: `npm run lint`.
 
-Para un **elemento nuevo**, además:
+For a **brand-new element**, also do the following:
 
-1. Crea `packages/<paquete>/stories/<elemento>.stories.ts`.
-2. Copia el `stories/tsconfig.json` de otro paquete (si el paquete no tiene `customConditions: ["workspaces"]` en su `tsconfig.json`, añádelo en el de stories).
-3. Añade `storybook` como devDependency del paquete, con la **misma versión exacta** que el `package.json` de la raíz (`npm i -D -E storybook@<versión> -w @blockquote-playground/<paquete>`), porque ESLint exige declarar lo que se importa.
-4. En el `eslint.config.js` del paquete, añade `` `**/stories/**/*.${fileTypes}` `` a la lista `devDependencies` de la regla `import-x/no-extraneous-dependencies`.
-5. Asegúrate de que el manifiesto del paquete aparece en `customElementsManifest` de `.storybook/main.ts`.
+1. Create `packages/<package>/stories/<element>.stories.ts`.
+2. Copy `stories/tsconfig.json` from another package (if the package doesn't have `customConditions: ["workspaces"]` in its `tsconfig.json`, add it to the stories one). If the stories import the shared Inspector helpers from `packages/blk-input/stories/inspector.ts`, set `"rootDir": "../.."` in that tsconfig, as `blk-control` does: the helper lives outside the package.
+3. Add `storybook` as a devDependency of the package, with the **same version range** as the root `package.json` (`npm i -D storybook@^<version> -w @blockquote-playground/<package>`), because ESLint requires imported packages to be declared.
+4. In the package's `eslint.config.js`, add `` `**/stories/**/*.${fileTypes}` `` to the `devDependencies` list of the `import-x/no-extraneous-dependencies` rule.
+5. Ensure the package's manifest is listed in `customElementsManifest` inside `.storybook/main.ts`.
 
-## 8. Addons: Viewport, Backgrounds, Accessibility y pseudo-estados
+## 8. Addons: Viewport, Backgrounds, Accessibility, and Pseudo-States
 
-La barra de herramientas y los paneles de Storybook se amplían con addons. Estos son los que usamos:
+Storybook's toolbar and panels are extended with addons. These are the ones we use:
 
-| Addon          | De dónde viene                      | Para qué sirve                                              |
-| -------------- | ----------------------------------- | ----------------------------------------------------------- |
-| Docs           | `@storybook/addon-docs`             | Página **Docs** por elemento: API del manifiesto y stories  |
-| Direction      | `preview.ts` (no es un addon)       | Cambiar entre LTR y RTL desde la barra de herramientas      |
-| Viewport       | Núcleo de Storybook (no se instala) | Ver el elemento en tamaños de móvil, tablet y escritorio    |
-| Backgrounds    | Núcleo de Storybook                 | Ver el elemento sobre fondo claro u oscuro                  |
-| Accessibility  | `@storybook/addon-a11y`             | Auditar WCAG 2.0, 2.1 y 2.2 AA con axe-core                 |
-| Pseudo-estados | `storybook-addon-pseudo-states`     | Forzar `:hover`, `:focus`, `:active`… para verlos sin ratón |
+| Addon         | Where it comes from             | Purpose                                                   |
+| ------------- | ------------------------------- | --------------------------------------------------------- |
+| Docs          | `@storybook/addon-docs`         | **Docs** page per element: manifest API and stories       |
+| Direction     | `preview.ts` (not an addon)     | Toggle between LTR and RTL from the toolbar               |
+| Viewport      | Storybook core (built-in)       | Preview the element at mobile, tablet, and desktop sizes  |
+| Backgrounds   | Storybook core                  | Preview the element over light or dark backgrounds        |
+| Accessibility | `@storybook/addon-a11y`         | Audit WCAG 2.0, 2.1, and 2.2 AA compliance with axe-core  |
+| Pseudo-states | `storybook-addon-pseudo-states` | Force `:hover`, `:focus`, `:active`, etc. without a mouse |
 
-Se registran en `.storybook/main.ts` (`addons`) y se configuran en `.storybook/preview.ts`.
+They are registered in `.storybook/main.ts` (`addons`) and configured in `.storybook/preview.ts`.
 
 ### Docs
 
-`tags: ['autodocs']` en `preview.ts` crea una página **Docs** para cada archivo de stories. Las tablas salen del manifiesto, así que valen las mismas reglas que para Controls (sección 5). El comentario JSDoc que pongas encima de una story aparece como su descripción. Los snippets de código son estáticos: no cambian al mover los controles.
+`tags: ['autodocs']` in `preview.ts` generates a **Docs** page for each component (each `meta`). A story file opts out with `tags: ['!autodocs']` in its `meta`, as the Inspector stories do (section 9). Tables come from the manifest, so the same rules as Controls apply (section 5). Any JSDoc comment placed above a story becomes its description. Code snippets are static: they do not update when you adjust controls.
 
 ### Direction (LTR / RTL)
 
-El botón **Direction** de la barra pone `dir="rtl"` en el documento. Los elementos usan propiedades lógicas de CSS (`inset-inline`, `padding-inline`…), y esta es la forma de comprobar que el indicador, la etiqueta y los mensajes cambian de lado.
+The **Direction** toolbar button sets `dir="rtl"` on the document. Elements use CSS logical properties (`inset-inline`, `padding-inline`, etc.), and this is how you verify that the indicator, label, and messages flip sides properly.
 
 ### Accessibility
 
-Abre una story y el panel **Accessibility**. Tiene tres pestañas: **Violations** (fallos), **Passes** (reglas que pasan) e **Incomplete** (cosas que hay que revisar a mano). Por defecto audita WCAG 2.0 y 2.1 niveles A y AA; en `preview.ts` añadimos `wcag22aa` y las buenas prácticas.
+Open a story and check the **Accessibility** panel. It has three tabs: **Violations** (failures), **Passes** (passing rules), and **Incomplete** (items requiring manual review). By default, it audits WCAG 2.0 and 2.1 levels A and AA; in `preview.ts` we also enable `wcag22aa` and best practices.
 
-Qué hay que saber, porque lo hemos comprobado en Chromium:
+Key things to know based on our testing in Chromium:
 
-- **Atraviesa el Shadow DOM.** Detecta, por ejemplo, un `<blk-input>` sin etiqueta como un fallo crítico `label` dentro del `<input>` interno.
-- **No entiende `referenceTarget`.** Si `<blk-input-reference-target>` tiene una `<label for>` externa, axe dice que no tiene etiqueta aunque en el árbol real de accesibilidad de Chromium el nombre sea correcto. Es un falso positivo. La story `ReferenceTargetExternalLabel` desactiva solo la regla `label` y lo explica en un comentario. Para ver el nombre real, usa las herramientas de desarrollo de Chromium: pestaña **Accessibility**, o **Elements** → **Accessibility**.
-- **Un `placeholder` con texto tapa una etiqueta que falta.** axe lo acepta como nombre. Por eso las stories de etiquetas no lo llevan.
-- **Solo audita lo que se pinta.** Por eso hay stories de cada estado (`Invalid`, `Disabled`, `ReadOnly`, `FieldsetDisabled`, `RadioGroup`…). Las de error fuerzan `invalid` con un arg, porque en uso real el error solo aparece tras la interacción del usuario; no se usa `play` para simularla.
-- **Una story sin etiqueta debe fallar.** `MissingLabel` existe a propósito para comprobar que el panel funciona.
-- Para desactivar una regla en una sola story: `parameters: {a11y: {config: {rules: [{id: 'label', enabled: false}]}}}`. No la desactives en `preview.ts`.
+- **It pierces the Shadow DOM.** For example, it flags an unlabeled `<blk-input>` as a critical `label` failure on the internal `<input>`.
+- **It does not understand `referenceTarget`.** If `<blk-input-reference-target>` has an external `<label for>`, axe reports a missing label even though Chromium's actual accessibility tree resolves the accessible name properly. This is a false positive. The `ReferenceTargetExternalLabel` story disables only the `label` rule and explains why in a comment. To inspect the real accessible name, use Chromium DevTools: the **Accessibility** tab, or **Elements** → **Accessibility**.
+- **A `placeholder` with text masks a missing label.** axe accepts it as an accessible name, which is why label-testing stories omit placeholders.
+- **It only audits what is rendered.** That is why separate stories exist for every state (`Invalid`, `Disabled`, `ReadOnly`, `FieldsetDisabled`, `RadioGroup`, etc.). Error stories force `invalid` via an arg because in real usage errors only appear after user interaction; `play` functions are not used to simulate it.
+- **An unlabeled story is expected to fail.** `MissingLabel` exists intentionally to verify that the panel works.
+- To disable a rule for a single story: `parameters: {a11y: {config: {rules: [{id: 'label', enabled: false}]}}}`. Do not disable it globally in `preview.ts`.
 
-### Pseudo-estados
+### Pseudo-States
 
-Se activa por story con el parámetro `pseudo`:
+Enabled per story via the `pseudo` parameter:
 
 ```ts
 export const Hover: Story = {
@@ -223,40 +223,53 @@ export const Hover: Story = {
 };
 ```
 
-Comprobado: funciona con nuestros elementos aunque los estilos estén en el shadow root. En `blk-input`, la story `Hover` cambia el borde del campo sin pasar el ratón. Los estados admitidos son `hover`, `active`, `focus`, `focus-visible`, `focus-within`, `visited`, `link` y `target`. Si algún día da problemas, se quita quitando el addon de `main.ts`.
+Verified: it works with our elements even though styles live inside the shadow root. In `blk-input`, the `Hover` story changes the field border without hovering with a mouse. Supported states are `hover`, `active`, `focus`, `focus-visible`, `focus-within`, `visited`, `link`, and `target`. If it ever causes issues, remove the addon from `main.ts`.
 
-## 9. Errores comunes
+## 9. Inspector Stories: Host vs Native Control
 
-| Síntoma                                                      | Causa probable                                                            | Solución                                                  |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------- | --------------------------------------------------------- |
-| El panel Controls está vacío o incompleto                    | Falta JSDoc o el manifiesto está viejo                                    | Añade el JSDoc y ejecuta `npm run analyze`                |
-| Un `argTypes` o `render` antiguo "no hace nada"              | Usas la clave sin sufijo (`'my-change'`)                                  | Usa `'my-change-event'`, `'actions-slot'`, `'label-part'` |
-| Un decorator falla al llamar métodos del elemento            | El render devuelve un `DocumentFragment` con el elemento como último hijo | Lee `result.lastElementChild`                             |
-| Un elemento registrado tarde (lazy) ignora los controles     | No se puede inspeccionar antes de renderizar                              | Importa el elemento al principio del archivo de stories   |
-| `git commit` rechazado por commitlint                        | Líneas del cuerpo de más de 100 caracteres                                | Acorta el mensaje                                         |
-| `'storybook' should be listed in the project's dependencies` | El paquete no declara `storybook`                                         | Mira el paso 3 de "elemento nuevo"                        |
+`blk-input` → **Inspector** and `blk-control` → **Inspector** are not API examples. Each element keeps two sources of truth, the host (`ElementInternals`) and a native `<input>`, and these stories make visible whether they agree. They are demos for checking things by hand, not tests (section 11).
 
-## 10. Cosas a tener presentes
+| Story                               | What it shows                                                                                                                                                                                                                                                              |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HostVsNative` (both elements)      | A live table: the host, its native `<input>` and what the form would submit (`FormData`). A **red row is a bug**: the host and the native control disagree.                                                                                                                |
+| `EventTimeline` (`blk-control`)     | Every listener on the path of one `change`, each run of Lit's `updated()` and the `validation` event, in order. Click the checkbox, then press the `nativeControl.click()` button: in a real click Lit updates between listeners; from script, only after the whole event. |
+| `ErrorPolicyVsNative` (`blk-input`) | `blk-input` next to a native `<input>`: when each one shows its error. Here a **red row is not a bug**: it marks where the component's policy differs from `:user-invalid` on purpose (see `AGENTS.md`).                                                                   |
 
-- **Es una beta** (`11.0.0-beta.x`), con la versión **fijada sin `^`** en todos los `package.json`: entre betas puede haber cambios incompatibles, así que se sube a propósito y en todos los paquetes a la vez. Puede haber errores propios de Storybook. Si algo raro no tiene explicación en el código, busca la incidencia en el repositorio de Storybook antes de gastar horas.
-- `setCustomElementsManifest()` está **deprecado** y no se usa en este repo.
-- **No hay tests en Storybook**, ni funcionales (`play`, addon de Vitest) ni visuales. `fn()` se importa de `storybook/test`, pero solo es el espía que alimenta el panel Actions.
-- Las reglas de comportamiento de los elementos (error solo con "user validity", nombre accesible, `referenceTarget`…) están en `AGENTS.md`. Una story no debe saltárselas.
+- Each story lists on screen the scenarios worth trying (typing `-` in a number field, a partly typed date, a `form` attribute pointing to another form, an ancestor that stops `change`…). They have no Docs page, so instructions go in the story itself, not in a JSDoc comment.
+- The table, the styles and the live refresh are shared from `packages/blk-input/stories/inspector.ts`.
 
-## 11. Chuleta de comandos
+## 10. Common Errors
 
-| Comando                   | Para qué                                            |
+| Symptom                                                      | Likely Cause                                                             | Solution                                                  |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------ | --------------------------------------------------------- |
+| Controls panel is empty or incomplete                        | Missing JSDoc or outdated manifest                                       | Add JSDoc comments and run `npm run analyze`              |
+| A legacy `argTypes` or `render` "does nothing"               | Using the key without its suffix (`'my-change'`)                         | Use `'my-change-event'`, `'actions-slot'`, `'label-part'` |
+| A decorator fails when calling element methods               | The renderer returns a `DocumentFragment` with the element as last child | Read `result.lastElementChild`                            |
+| A lazily registered element ignores controls                 | Cannot be inspected prior to rendering                                   | Import the element at the top of the story file           |
+| `git commit` rejected by commitlint                          | Commit body lines exceed 100 characters                                  | Shorten the commit message lines                          |
+| `'storybook' should be listed in the project's dependencies` | The package does not declare `storybook`                                 | See step 3 under "brand-new element"                      |
+
+## 11. Things to Keep in Mind
+
+- **Keep one version everywhere.** `storybook` and the `@storybook/*` packages use the same range (`^11.0.3`) in the root `package.json` and in every package; upgrade them all together. If something strange isn't explained by our code, check the Storybook repository issues before spending hours debugging.
+- `setCustomElementsManifest()` is **deprecated** and is not used in this repo.
+- **There are no tests in Storybook**—neither functional (`play`, Vitest addon) nor visual. `fn()` is imported from `storybook/test`, but only as a spy feeding the Actions panel.
+- Element behavior rules (showing errors only on "user validity", accessible naming, `referenceTarget`, etc.) are documented in `AGENTS.md`. Stories must not bypass them.
+
+## 12. Command Cheat Sheet
+
+| Command                   | Purpose                                             |
 | ------------------------- | --------------------------------------------------- |
-| `npm run storybook`       | Arranca Storybook en `localhost:6006`               |
-| `npm run build-storybook` | Genera la versión estática en `storybook-static/`   |
-| `npm run analyze`         | Regenera `custom-elements.json` y los README        |
-| `npm run lint`            | ESLint, Prettier y Stylelint (escribe los arreglos) |
+| `npm run storybook`       | Starts Storybook at `localhost:6006`                |
+| `npm run build-storybook` | Builds the static output into `storybook-static/`   |
+| `npm run analyze`         | Regenerates `custom-elements.json` and README files |
+| `npm run lint`            | Runs ESLint, Prettier, and Stylelint (auto-fixes)   |
 
-## 12. Glosario mínimo
+## 13. Minimal Glossary
 
-- **Story**: un ejemplo del componente con valores concretos.
-- **Args**: los valores que se pasan al componente; son los del panel Controls.
-- **Meta**: la descripción del componente (el `export default` del archivo de stories).
-- **Controls / Actions**: paneles de Storybook para cambiar valores y ver los eventos que dispara el elemento.
-- **CEM / manifiesto** (`custom-elements.json`): descripción de la API del elemento en formato estándar.
-- **JSDoc**: comentarios `/** … */` con etiquetas (`@fires`, `@cssprop`…) de los que sale el manifiesto.
+- **Story**: an example of a component with specific values.
+- **Args**: the values passed to the component; shown in the Controls panel.
+- **Meta**: the component description (the `export default` of a story file).
+- **Controls / Actions**: Storybook panels for tweaking values and inspecting events fired by the element.
+- **CEM / manifest** (`custom-elements.json`): standard-format description of the element's API.
+- **JSDoc**: `/** … */` comments with tags (`@fires`, `@cssprop`, etc.) used to generate the manifest.
