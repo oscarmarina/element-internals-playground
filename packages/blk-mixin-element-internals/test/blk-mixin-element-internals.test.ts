@@ -1,4 +1,3 @@
-/* eslint-disable import-x/no-extraneous-dependencies */
 import {suite, test, assert} from 'vitest';
 import {fixture} from '@open-wc/testing-helpers';
 import {html} from 'lit';

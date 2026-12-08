@@ -1,4 +1,3 @@
-/* eslint-disable import-x/no-extraneous-dependencies */
 import {LitElement, html, css} from 'lit';
 import {BlkMixinInternalsBase} from '../src/BlkMixinInternalsBase.js';
 import {BlkMixinFormAssociated} from '../src/BlkMixinFormAssociated.js';

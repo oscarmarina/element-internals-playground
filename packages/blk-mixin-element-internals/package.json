@@ -173,6 +173,7 @@
     "globals": "^17.15.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
+    "lit": "^3.3.3",
     "playwright": "^1.65.2",
     "postcss-html": "^2.0.1",
     "postcss-lit": "^1.4.2",
